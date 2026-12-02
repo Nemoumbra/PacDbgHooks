@@ -38,7 +38,8 @@ concept AppWindowContext = requires(Ctx &ctx, WindowHandle &win) {
     { ctx.WndProc(win, UINT{}, WPARAM{}, LPARAM{}) } -> std::convertible_to<EventResult>;
 };
 
-template <AppWindowContext Ctx> class AppWindow {
+template <AppWindowContext Ctx>
+class AppWindow {
 public:
     static constexpr std::wstring_view kClassName = L"pacdllwindow";
 
@@ -143,17 +144,17 @@ private:
         if (window) {
             WindowHandle handle{window->hwnd_};
             switch (msg) {
-            case WM_NCCREATE:
-                window->hwnd_ = hwnd;
-                break;
+                case WM_NCCREATE:
+                    window->hwnd_ = hwnd;
+                    break;
 
-            case WM_DESTROY:
-                ::DestroyWindow(window->hwnd_);
-                window->hwnd_ = nullptr;
-                break;
+                case WM_DESTROY:
+                    ::DestroyWindow(window->hwnd_);
+                    window->hwnd_ = nullptr;
+                    break;
 
-            default:
-                break;
+                default:
+                    break;
             }
 
             result = window->context_.WndProc(handle, msg, w_param, l_param);

@@ -30,59 +30,59 @@ bool BreakpointCheck::Satisfied(const PacState &state, const MIPSState &mips) co
     using enum BreakpointCondition;
 
     switch (condition) {
-    case ExecOffset: {
-        auto offset = get_offset(state, arg1);
-        return DoCheck(offset, arg2);
-    }
-    case File: {
-        return DoCheck(state.top().file_name, sarg1);
-    }
-    case InsSignature: {
-        auto signature = get_signature(state, arg1);
-        return DoCheck(signature, arg2);
-    }
-    case InsClass: {
-        auto class_id = get_class_id(state, arg1);
-        return DoCheck(class_id, arg2);
-    }
-    case Block: {
-        return DoCheck(state.blk, arg1);
-    }
-    case Status: {
-        return DoCheck(state.cur_block().status, arg1);
-    }
-    // TODO: invalid ids should just fail the check, with proper UI validation
-    case Flag: {
-        bool actual = pac::get_flag(state, arg1);
-        bool expected = arg2 != 0;
+        case ExecOffset: {
+            auto offset = get_offset(state, arg1);
+            return DoCheck(offset, arg2);
+        }
+        case File: {
+            return DoCheck(state.top().file_name, sarg1);
+        }
+        case InsSignature: {
+            auto signature = get_signature(state, arg1);
+            return DoCheck(signature, arg2);
+        }
+        case InsClass: {
+            auto class_id = get_class_id(state, arg1);
+            return DoCheck(class_id, arg2);
+        }
+        case Block: {
+            return DoCheck(state.blk, arg1);
+        }
+        case Status: {
+            return DoCheck(state.cur_block().status, arg1);
+        }
+        // TODO: invalid ids should just fail the check, with proper UI validation
+        case Flag: {
+            bool actual = pac::get_flag(state, arg1);
+            bool expected = arg2 != 0;
 
-        return actual == expected;
-    }
-    case IntLocal: {
-        u32 value = pac::get_til(state, arg1);
-        return DoCheck(value, arg2);
-    }
-    case IntGlobal: {
-        u32 value = pac::get_tig(state, arg1);
-        return DoCheck(value, arg2);
-    }
-    case FloatLocal: {
-        float value = pac::get_tfl(state, arg1);
-        return DoCheck(value, farg1);
-    }
-    case FloatGlobal: {
-        float value = pac::get_tfg(state, arg1);
-        return DoCheck(value, farg1);
-    }
-    case FlowId: {
-        u64 flow_id = MakePacStateFlowId(state);
-        u64 expected = ((u64)arg1 << 32) | arg2;
-        return DoCheck(flow_id, expected);
-    }
+            return actual == expected;
+        }
+        case IntLocal: {
+            u32 value = pac::get_til(state, arg1);
+            return DoCheck(value, arg2);
+        }
+        case IntGlobal: {
+            u32 value = pac::get_tig(state, arg1);
+            return DoCheck(value, arg2);
+        }
+        case FloatLocal: {
+            float value = pac::get_tfl(state, arg1);
+            return DoCheck(value, farg1);
+        }
+        case FloatGlobal: {
+            float value = pac::get_tfg(state, arg1);
+            return DoCheck(value, farg1);
+        }
+        case FlowId: {
+            u64 flow_id = MakePacStateFlowId(state);
+            u64 expected = ((u64)arg1 << 32) | arg2;
+            return DoCheck(flow_id, expected);
+        }
 
-    default: {
-        // report the error somehow
-    }
+        default: {
+            // report the error somehow
+        }
     }
 
     return false;

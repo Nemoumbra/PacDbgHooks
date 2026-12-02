@@ -41,31 +41,32 @@ struct BreakpointCheck {
     std::string_view sarg1;
 
 private:
-    template <typename T, typename U> constexpr bool DoCheck(const T &first, const U &second) const {
+    template <typename T, typename U>
+    constexpr bool DoCheck(const T &first, const U &second) const {
         switch (comparison) {
-        case CompType::Equal: {
-            return first == second;
-        }
-        case CompType::NotEqual: {
-            return first != second;
-        }
-        case CompType::Less: {
-            return first < second;
-        }
-        case CompType::Greater: {
-            return first > second;
-        }
-        case CompType::LessEqual: {
-            return first <= second;
-        }
-        case CompType::GreaterEqual: {
-            return first >= second;
-        }
+            case CompType::Equal: {
+                return first == second;
+            }
+            case CompType::NotEqual: {
+                return first != second;
+            }
+            case CompType::Less: {
+                return first < second;
+            }
+            case CompType::Greater: {
+                return first > second;
+            }
+            case CompType::LessEqual: {
+                return first <= second;
+            }
+            case CompType::GreaterEqual: {
+                return first >= second;
+            }
 
-        default: {
-            // report error?
-            return false;
-        }
+            default: {
+                // report error?
+                return false;
+            }
         }
     }
 

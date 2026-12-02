@@ -44,37 +44,37 @@ public:
         }
 
         switch (msg) {
-        case WM_CREATE:
-            InitDisplay(window.GetWindowHandle());
-            break;
+            case WM_CREATE:
+                InitDisplay(window.GetWindowHandle());
+                break;
 
-        case WM_ENTERSIZEMOVE:
-            size_move_state_ = true;
-            break;
+            case WM_ENTERSIZEMOVE:
+                size_move_state_ = true;
+                break;
 
-        case WM_EXITSIZEMOVE:
-            size_move_state_ = false;
-            ResizeSwapchain(window.GetWindowHandle());
-            break;
-
-        case WM_SIZE:
-            if (!size_move_state_) {
+            case WM_EXITSIZEMOVE:
+                size_move_state_ = false;
                 ResizeSwapchain(window.GetWindowHandle());
-            }
+                break;
 
-            break;
+            case WM_SIZE:
+                if (!size_move_state_) {
+                    ResizeSwapchain(window.GetWindowHandle());
+                }
 
-        case WM_CLOSE:
-            DestroyDisplay();
-            window.DestroyWindow();
-            break;
+                break;
 
-        case WM_DESTROY:
-            ::PostQuitMessage(0);
-            break;
+            case WM_CLOSE:
+                DestroyDisplay();
+                window.DestroyWindow();
+                break;
 
-        default:
-            break;
+            case WM_DESTROY:
+                ::PostQuitMessage(0);
+                break;
+
+            default:
+                break;
         }
 
         return util::EventResult::eDefault;
