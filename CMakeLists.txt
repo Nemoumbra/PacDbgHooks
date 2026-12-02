@@ -35,6 +35,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 set(SRC_FILE_LIST
     ${CMAKE_CURRENT_LIST_DIR}/src/ppsspp_api.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/breakpoints.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/pacdll.cpp
 )
 

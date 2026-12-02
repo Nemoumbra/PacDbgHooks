@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_set>
+#include <unordered_map>
 
 #include <Windows.h>
 
@@ -19,6 +20,7 @@
 #include "window.hpp"
 #include "ppsspp_api.hpp"
 #include "pac_api.hpp"
+#include "breakpoints.hpp"
 
 using Microsoft::WRL::ComPtr;
 
@@ -574,14 +576,6 @@ auto WINAPI DllMain(HINSTANCE instance, DWORD dw_reason, [[maybe_unused]] LPVOID
     return TRUE;
 }
 
-auto Init(EmuFuncs &funcs) -> void {
-    g_ThreadStopEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    g_hDllInterfaceThread =
-        ::CreateThread(nullptr, 0, reinterpret_cast<LPTHREAD_START_ROUTINE>(ThreadEntry), nullptr, 0, nullptr);
-
-    g_emu.LoadFuncs(funcs);
-}
-
 // TODO: move elsewhere
 void FormatPacLine(char *buf, size_t len, const PacState &state, const PacPosition &pos) {
     if (pos.file_name.has_value()) {
@@ -621,8 +615,140 @@ void VerboseDefaultPacLog(Log type, const PacState &state, const PacPosition &po
     GenericDefaultPacLog(type, LogLevel::LVERBOSE, state, pos);
 }
 
+namespace impl {
+void DecSaturated(u32 &value) {
+    if (value != 0) {
+        --value;
+    }
+}
+} // namespace impl
+
+class PacDebugger {
+    bp::BreakpointManager bp_man_;
+    u32 log_ahead_count_ = 0;
+    std::unordered_map<u64, u32> per_flow_log_ahead_count_;
+
+    void UpdateLogAheadCounts(u64 flow_id) {
+        auto log_ahead_count = bp_man_.getLogAheadCount();
+        auto this_flow_log_ahead_count = bp_man_.getThisFlowLogAheadCount();
+
+        auto &current_this_flow_log_ahead_count = per_flow_log_ahead_count_[flow_id];
+
+        log_ahead_count_ = std::max(log_ahead_count_, log_ahead_count);
+        current_this_flow_log_ahead_count = std::max(current_this_flow_log_ahead_count, this_flow_log_ahead_count);
+    }
+
+    void LogIfNeeded(const PacState &state, u64 flow_id) {
+        // Normal logs
+        std::vector<std::string> immediate_log_lines(bp_man_.takeImmediateLogLines());
+        bool has_empty_line = false;
+        for (const auto &immediate_log_line : immediate_log_lines) {
+            if (immediate_log_line.empty()) {
+                has_empty_line = true;
+                continue;
+            }
+            g_emu.EmuLog(Log::Printf, LogLevel::LNOTICE, immediate_log_line.c_str());
+        }
+        if (has_empty_line) {
+            NoticeDefaultPacLog(Log::Printf, state, state.top());
+        }
+
+        // Log ahead functionality
+        auto &this_flow_log_ahead_count = per_flow_log_ahead_count_[flow_id];
+        const bool log_now = log_ahead_count_ > 0 || this_flow_log_ahead_count > 0;
+        if (log_now) {
+            InfoDefaultPacLog(Log::Printf, state, state.top());
+        }
+        impl::DecSaturated(this_flow_log_ahead_count);
+        impl::DecSaturated(log_ahead_count_);
+        const bool dashes_now = log_ahead_count_ == 0 && this_flow_log_ahead_count == 0;
+        if (log_now && dashes_now) {
+            g_emu.EmuLog(Log::Printf, LogLevel::LNOTICE, "--------------------------------------------");
+        }
+    }
+
+public:
+    void HandleInstruction(PacState &state, MIPSState &mips) {
+        auto action = bp_man_.Exec(state, mips);
+        const u64 flow_id = MakePacStateFlowId(state);
+
+        if (action & bp::BreakAction::LogAhead) {
+            UpdateLogAheadCounts(flow_id);
+        }
+
+        LogIfNeeded(state, flow_id);
+
+        if (action & bp::BreakAction::Halt) {
+            g_emu.EnterStepping(&mips, BreakReason::DebugBreak, 0);
+            // TODO: Probably save the current state to enable the user to step into/over/out
+        }
+    }
+
+    void AddBreakpoint(bp::Breakpoint breakpoint) { bp_man_.addBreeakpoint(std::move(breakpoint)); }
+};
+
+PacDebugger g_pacdbg;
+
+auto Init(EmuFuncs &funcs) -> void {
+    g_ThreadStopEvent = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    g_hDllInterfaceThread =
+        ::CreateThread(nullptr, 0, reinterpret_cast<LPTHREAD_START_ROUTINE>(ThreadEntry), nullptr, 0, nullptr);
+
+    g_emu.LoadFuncs(funcs);
+    // Testing breakpoints
+
+    using namespace bp;
+
+    g_pacdbg.AddBreakpoint({
+        .checks = {BreakpointCheck::ExecOffset(0xd4), BreakpointCheck::File("azito")},
+        .action = BreakAction::LogFormat,
+        .immediate_log_line = "TFLAG_SYS_DEBUG_START_LOCK enabled",
+    });
+    g_pacdbg.AddBreakpoint({
+        .checks = {BreakpointCheck::ExecOffset(0x2D948), BreakpointCheck::File("azito")},
+        .action = BreakAction::LogAhead,
+        .log_ahead_count = 16,
+    });
+    g_pacdbg.AddBreakpoint({
+        .checks = {BreakpointCheck::InsClass(0x3)},
+        .action = BreakAction::LogFormat,
+        .immediate_log_line = "",
+    });
+    g_pacdbg.AddBreakpoint({
+        .checks = {BreakpointCheck::ExecOffset(0xDB8), BreakpointCheck::File("dlc_0001")},
+        .action = BreakAction::LogFormat | BreakAction::Halt,
+        .immediate_log_line = "Death call for the cyclops executed!",
+    });
+}
+
 auto Hook(PacState &state, MIPSState &mips) -> void {
     const auto &top = state.top();
+    if (top.offset == 0x0 && top.file_name == "dlc_0001") {
+        // Patch!
+        g_emu.WriteUncheckedFloat(-700.0f, PAC_ADDR(0x6C0));
+        g_emu.WriteUncheckedU32(0x0, PAC_ADDR(0x7E0));
+        g_emu.WriteUncheckedFloat(-700.0f, PAC_ADDR(0x834));
+        g_emu.WriteUncheckedU32(0x0, PAC_ADDR(0x954));
+        g_emu.WriteUncheckedFloat(-700.0f, PAC_ADDR(0x9A8));
+        g_emu.WriteUncheckedU32(0x0, PAC_ADDR(0xAC8));
+        g_emu.WriteUncheckedFloat(-700.0f, PAC_ADDR(0xB1C));
+        g_emu.WriteUncheckedU32(0x2, PAC_ADDR(0xC3C));
+        g_emu.WriteUncheckedFloat(-700.0f, PAC_ADDR(0xC90));
+        g_emu.WriteUncheckedU32(0x0, PAC_ADDR(0xDB0));
+        // g_emu.EmuLog(Log::Printf, LogLevel::LNOTICE, "Patched the 50 Cyclops DLC PAC!");
+        return;
+    }
+    if (top.instruction_signature == 0x25002E00) {
+        const u32 args_count = g_emu.ReadUncheckedU32(top.get_pc() + 0x8);
+        if (args_count == 1) {
+            const u32 flg_id = g_emu.ReadUncheckedU32(top.get_pc() + 0xC);
+            if (flg_id == 0x397) {
+                pac::enable_flag(state, flg_id);
+            }
+        }
+    }
+
+    g_pacdbg.HandleInstruction(state, mips);
 
     // if (state.top().file_name == "bases") {
     //     g_emu.EmuLog(Log::Printf, LogLevel::LNOTICE, "Hi from the handler!");
@@ -673,33 +799,33 @@ auto Hook(PacState &state, MIPSState &mips) -> void {
     //     }
     // }
 
-    static int log_ahead_count = 0;
+    // static int log_ahead_count = 0;
 
-    if (top.instruction_signature == 0x25002E00) {
-        const u32 args_count = g_emu.ReadUncheckedU32(top.get_pc() + 0x8);
-        if (args_count == 1) {
-            const u32 flg_id = g_emu.ReadUncheckedU32(top.get_pc() + 0xC);
-            if (flg_id == 0x397) {
-                pac::enable_flag(state, flg_id);
-                // log_ahead_count = 16;
-            }
-        }
-    }
-    if (top.offset == 0xD4 && top.file_name == "azito") {
-        g_emu.EmuLog(Log::Printf, LogLevel::LNOTICE, "TFLAG_SYS_DEBUG_START_LOCK enabled");
-    }
-    // if (top.offset == 0x2D948 && top.file_name == "azito") {
-    //     log_ahead_count = 16;
+    // if (top.instruction_signature == 0x25002E00) {
+    //     const u32 args_count = g_emu.ReadUncheckedU32(top.get_pc() + 0x8);
+    //     if (args_count == 1) {
+    //         const u32 flg_id = g_emu.ReadUncheckedU32(top.get_pc() + 0xC);
+    //         if (flg_id == 0x397) {
+    //             pac::enable_flag(state, flg_id);
+    //             // log_ahead_count = 16;
+    //         }
+    //     }
     // }
+    // if (top.offset == 0xD4 && top.file_name == "azito") {
+    //     g_emu.EmuLog(Log::Printf, LogLevel::LNOTICE, "TFLAG_SYS_DEBUG_START_LOCK enabled");
+    // }
+    // // if (top.offset == 0x2D948 && top.file_name == "azito") {
+    // //     log_ahead_count = 16;
+    // // }
 
-    if (log_ahead_count > 1) {
-        --log_ahead_count;
-        InfoDefaultPacLog(Log::Printf, state, top);
-    } else if (log_ahead_count == 1) {
-        --log_ahead_count;
-        InfoDefaultPacLog(Log::Printf, state, top);
-        g_emu.EmuLog(Log::Printf, LogLevel::LNOTICE, "--------------------------------------------");
-    }
+    // if (log_ahead_count > 1) {
+    //     --log_ahead_count;
+    //     InfoDefaultPacLog(Log::Printf, state, top);
+    // } else if (log_ahead_count == 1) {
+    //     --log_ahead_count;
+    //     InfoDefaultPacLog(Log::Printf, state, top);
+    //     g_emu.EmuLog(Log::Printf, LogLevel::LNOTICE, "--------------------------------------------");
+    // }
 }
 
 auto Term() -> void {
