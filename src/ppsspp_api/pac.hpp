@@ -74,6 +74,10 @@ struct PacState {
     PacVars locals;
     PacArray array;
 
+    u32 parent_ctx_addr;
+    u32 group_id;
+    u32 script_label_table_addr;
+
     const PacExecBlock &get_block(u32 index) const {
         // _assert_msg_(index < 3, "Invalid PAC block requested: %d", index);
         return blocks[index];
@@ -89,3 +93,14 @@ struct PacState {
     const PacPosition &top() const { return cur_block().get_top(); }
     PacPosition &top() { return cur_block().get_top(); }
 };
+
+inline u64 MakePacStateFlowId(const PacState &state) {
+    u32 ctx_addr = state.ctx_addr;
+    u32 block_index = state.blk;
+    u32 file_start_addr = state.top().pac_start;
+
+    u64 high = ((u64)ctx_addr | block_index) << 32;
+    u64 low = file_start_addr;
+    u64 result = high | low;
+    return result;
+}
