@@ -44,6 +44,12 @@ struct PacPosition {
     u16 get_instr_id() const { return PAC_INSTR_ID(instruction_signature); }
 };
 
+enum class PacInsturctionExecProgress {
+    Normal = 0,
+    Incomplete,
+    StartNotFound,
+};
+
 struct PacExecBlock {
     u32 callstack_size;
     PacPosition callstack[15];
@@ -77,6 +83,8 @@ struct PacState {
     u32 parent_ctx_addr;
     u32 group_id;
     u32 script_label_table_addr;
+
+    PacInsturctionExecProgress instruction_exec_progress;
 
     const PacExecBlock &get_block(u32 index) const {
         // _assert_msg_(index < 3, "Invalid PAC block requested: %d", index);
